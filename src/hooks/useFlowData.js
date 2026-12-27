@@ -299,13 +299,9 @@ export const useFlowData = (flowId, isSeeThrough, alignModeOpen, t) => {
 
   const handleUpdateNodeData = async (flowId, nodeId, newData) => {
     try {
-      const newDimensions = CARD_SIZES[newData.size] || CARD_SIZES.medium;
-
       const dbUpdateData = {
         label: newData.title,
         description: newData.description,
-        width: newDimensions.width,
-        height: newDimensions.height, // Add bottom margin
         color: newData.color,
       };
 
@@ -365,6 +361,22 @@ export const useFlowData = (flowId, isSeeThrough, alignModeOpen, t) => {
       );
     } catch (error) {
       console.error('Failed to update node position:', error);
+    }
+  };
+
+  const handleUpdateNodeSize = async (nodeId, newSize) => {
+    if (isSeeThrough || !newSize) return;
+    try {
+      await updateNode(nodeId, { width: newSize.width, height: newSize.height });
+      setAllNodes(nds =>
+        Array.isArray(nds)
+          ? nds.map(node =>
+              node.id === nodeId ? { ...node, size: newSize } : node,
+            )
+          : [],
+      );
+    } catch (error) {
+      console.error('Failed to update node size:', error);
     }
   };
 
@@ -661,6 +673,7 @@ export const useFlowData = (flowId, isSeeThrough, alignModeOpen, t) => {
     displayNodes,
     handleUpdateNodeData,
     handleUpdateNodePosition,
+    handleUpdateNodeSize,
     addNode,
     addCommentNode,
     addBulkNodes,

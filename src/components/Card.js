@@ -92,13 +92,20 @@ const SkiaCard = ({
       node.position.x,
       node.position.y,
       node.size.width,
-      node.size.height,
+      node.size.height + marginColumn,
     ),
   );
 
-  const cardSize = node.data.size || 'medium';
+  const resizeGripPath = Skia.Path.Make();
+  const gripRight = node.position.x + node.size.width - 4;
+  const gripBottom = node.position.y + node.size.height + marginColumn - 4;
+  resizeGripPath.moveTo(gripRight, gripBottom - 6);
+  resizeGripPath.lineTo(gripRight - 6, gripBottom);
+  resizeGripPath.moveTo(gripRight, gripBottom - 12);
+  resizeGripPath.lineTo(gripRight - 12, gripBottom);
+
   const isComment = node.data.kind === 'comment';
-  const layoutWidth = (node.size.width || CARD_MIN_WIDTH) - marginRow * 2;
+  const layoutWidth = Math.max(40, (node.size.width || CARD_MIN_WIDTH) - marginRow * 2);
 
   const imagePath = useMemo(() => {
     if (!showAttachment || !node.attachment) {
@@ -215,14 +222,9 @@ const SkiaCard = ({
     builder.addText(node.data.label ?? '');
     builder.pop();
 
-    if (node.data.description && (isComment || cardSize !== 'small')) {
-      let descriptionText = node.data.description;
-      if (!isComment && cardSize === 'medium' && descriptionText.length > 8) {
-        descriptionText = descriptionText.substring(0, 8) + '...';
-      }
+    if (node.data.description) {
       builder.pushStyle(descriptionStyle);
-      builder.addText(`
-${descriptionText}`);
+      builder.addText(`\n${node.data.description}`);
       builder.pop();
     }
 
@@ -249,7 +251,6 @@ ${urlText}`);
     layoutWidth,
     titleColor,
     descriptionColor,
-    cardSize,
     isComment,
   ]);
 
@@ -259,9 +260,9 @@ ${urlText}`);
     if (!showAttachment || !node.attachment) return null;
 
     const imgWidth = node.size.width;
-    const imgHeight = imgWidth; // Square aspect ratio, or adjust as needed
+    const imgHeight = node.size.height + marginColumn;
     const x = node.position.x;
-    const y = node.position.y + (node.size.height + marginColumn) - imgHeight;
+    const y = node.position.y;
 
     if (videoPath && currentFrame) {
       return (
@@ -389,6 +390,14 @@ ${urlText}`);
             strokeWidth={borderWidth}
             style="stroke"
             color={borderColor}
+          />
+        )}
+        {!isSeeThroughParent && !isLinkingMode && (
+          <Path
+            path={resizeGripPath}
+            style="stroke"
+            strokeWidth={2}
+            color="#888"
           />
         )}
       </Group>

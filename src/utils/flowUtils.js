@@ -149,6 +149,19 @@ export const isPointInDeleteButton = (node, x, y) => {
   return dx * dx + dy * dy <= deleteButtonRadius * deleteButtonRadius;
 };
 
+export const isPointInResizeHandle = (node, x, y) => {
+  'worklet';
+  const hitRadius = 22;
+  const handleX = node.position.x + node.size.width;
+  const handleY = node.position.y + node.size.height;
+  return (
+    x >= handleX - hitRadius &&
+    x <= handleX + 10 &&
+    y >= handleY - hitRadius &&
+    y <= handleY + 10
+  );
+};
+
 export const getClosestHandle = (sourceNode, targetNode) => {
     const sourceCenter = getCenter(sourceNode);
     const targetCenter = getCenter(targetNode);
@@ -198,11 +211,17 @@ export const convertFlowToJSONCanvas = (flow, nodes, edges, attachments) => {
     }
 
     if (attachment) {
+      const extraMeta = {
+        ...(node.label ? { flowcardsTitle: node.label } : {}),
+        ...(node.description ? { flowcardsDescription: node.description } : {}),
+        ...(node.kind === 'comment' ? { flowcardsKind: 'comment' } : {}),
+      };
       if (attachment.stored_path) {
         return {
           ...baseNode,
           type: 'file',
           file: attachment.stored_path,
+          ...extraMeta,
         };
       }
       if (attachment.original_uri) {
@@ -210,6 +229,7 @@ export const convertFlowToJSONCanvas = (flow, nodes, edges, attachments) => {
           ...baseNode,
           type: 'link',
           url: attachment.original_uri,
+          ...extraMeta,
         };
       }
     }
@@ -221,6 +241,8 @@ export const convertFlowToJSONCanvas = (flow, nodes, edges, attachments) => {
         ...baseNode,
         type: 'link',
         url: node.url,
+        ...(node.label ? { flowcardsTitle: node.label } : {}),
+        ...(node.description ? { flowcardsDescription: node.description } : {}),
       };
     }
 
@@ -264,6 +286,11 @@ export const convertFlowToJSONCanvas = (flow, nodes, edges, attachments) => {
 
     if (edge.label) {
       jsonEdge.label = edge.label;
+    }
+
+    if (edge.type === 'bidirectional') {
+      jsonEdge.fromEnd = 'arrow';
+      jsonEdge.toEnd = 'arrow';
     }
 
     return jsonEdge;
