@@ -41,12 +41,24 @@ const parseCanvas = canvas => {
       node.description = nl === -1 ? '' : text.slice(nl + 1);
     } else if (n.type === 'file' && n.file) {
       const filename = String(n.file).split('/').pop() || 'file';
+      if (typeof n.flowcardsTitle === 'string') {
+        node.label = n.flowcardsTitle;
+      }
+      if (typeof n.flowcardsDescription === 'string') {
+        node.description = n.flowcardsDescription;
+      }
       attachments[node.id] = {
         kind: 'file',
         filename,
         stored_path: n.file, // relative path inside the zip
       };
     } else if (n.type === 'link' && n.url) {
+      if (typeof n.flowcardsTitle === 'string') {
+        node.label = n.flowcardsTitle;
+      }
+      if (typeof n.flowcardsDescription === 'string') {
+        node.description = n.flowcardsDescription;
+      }
       attachments[node.id] = {
         kind: 'link',
         filename: n.url,
@@ -63,6 +75,7 @@ const parseCanvas = canvas => {
       sourceHandle: e.fromSide ? `handle${cap(e.fromSide)}` : null,
       targetHandle: e.toSide ? `handle${cap(e.toSide)}` : null,
       color: e.color || null,
+      type: e.fromEnd === 'arrow' ? 'bidirectional' : 'default',
     });
   }
   return { nodes, edges, attachments };
@@ -251,7 +264,7 @@ const insertFlowContents = async ({
         sourceHandle: e.sourceHandle,
         targetHandle: e.targetHandle,
         direction: null,
-        type: null,
+        type: e.type || null,
       });
     }
   }

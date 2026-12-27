@@ -52,7 +52,6 @@ import {
   Divider,
   FAB,
   Provider as PaperProvider,
-  SegmentedButtons,
   Icon,
   Card,
   Title,
@@ -70,6 +69,7 @@ import {
   CalcSkiaInteractionEdgeStroke,
   isPointInCard,
   isPointInDeleteButton,
+  isPointInResizeHandle,
 } from '../utils/flowUtils';
 import { useFlowData } from '../hooks/useFlowData';
 import ColorPalette from 'react-native-color-palette';
@@ -146,6 +146,7 @@ const FlowEditorScreen = ({ route, navigation }) => {
     currentParentId,
     handleUpdateNodeData,
     handleUpdateNodePosition,
+    handleUpdateNodeSize,
     addNode,
     addCommentNode,
     addBulkNodes,
@@ -187,6 +188,10 @@ const FlowEditorScreen = ({ route, navigation }) => {
   const origin_y = useSharedValue(0);
 
   const activeNodeId = useSharedValue(null);
+  const resizingNodeId = useSharedValue(null);
+  const resizeStartPos = useSharedValue({ x: 0, y: 0 });
+  const resizeStartSize = useSharedValue({ width: 150, height: 85 });
+  const nodeSize = useSharedValue({ width: 150, height: 85 });
   const pressState = useSharedValue({ id: null, state: 'idle' });
   const dragStartOffset = useSharedValue({ x: 0, y: 0 });
   const nodePosition = useSharedValue({ x: 0, y: 0 });
@@ -308,6 +313,8 @@ const FlowEditorScreen = ({ route, navigation }) => {
         handleDoubleClick(nodeId);
       } else if (type === 'dragEnd') {
         await handleUpdateNodePosition(nodeId, extra?.newPosition);
+      } else if (type === 'resizeEnd') {
+        await handleUpdateNodeSize(nodeId, extra?.newSize);
       } else if (type === 'delete') {
         await handleDeleteNode(nodeId);
       } else if (type === 'edgeTap') {
@@ -325,6 +332,7 @@ const FlowEditorScreen = ({ route, navigation }) => {
     handleDoubleClick,
     allNodes,
     handleUpdateNodePosition,
+    handleUpdateNodeSize,
     handleDeleteNode,
     handleDeleteEdge,
   ]);
@@ -332,12 +340,34 @@ const FlowEditorScreen = ({ route, navigation }) => {
   const panGesture = Gesture.Pan()
     .onStart(event => {
       pressState.value = { id: null, state: 'idle' };
-      const worldX = (event.x - translateX.value) / scale.value;
-      const worldY = (event.y - translateY.value) / scale.value;
+      // Use pointer-down origin (event.x - translationX) so fast swipes outward
+      // from the bottom-right resize grip still hit the handle accurately.
+      const startX = event.x - event.translationX;
+      const startY = event.y - event.translationY;
+      const worldX = (startX - translateX.value) / scale.value;
+      const worldY = (startY - translateY.value) / scale.value;
       if (!Array.isArray(displayNodes)) return;
-      const hitNode = [...displayNodes]
-        .reverse()
-        .find(node => isPointInCard(node, worldX, worldY));
+      const reversed = [...displayNodes].reverse();
+      const hitResize =
+        !isSeeThrough && !alignModeOpen
+          ? reversed.find(node => isPointInResizeHandle(node, worldX, worldY))
+          : null;
+      if (hitResize) {
+        resizingNodeId.value = hitResize.id;
+        activeNodeId.value = null;
+        resizeStartPos.value = { x: worldX, y: worldY };
+        resizeStartSize.value = {
+          width: hitResize.size.width,
+          height: hitResize.size.height,
+        };
+        nodeSize.value = {
+          width: hitResize.size.width,
+          height: hitResize.size.height,
+        };
+        return;
+      }
+      resizingNodeId.value = null;
+      const hitNode = reversed.find(node => isPointInCard(node, worldX, worldY));
       if (hitNode && !isSeeThrough) {
         activeNodeId.value = hitNode.id;
         dragStartOffset.value = {
@@ -353,7 +383,25 @@ const FlowEditorScreen = ({ route, navigation }) => {
       if (event.numberOfPointers > 1) {
         return;
       }
-      if (activeNodeId.value) {
+      if (resizingNodeId.value) {
+        const worldX = (event.x - translateX.value) / scale.value;
+        const worldY = (event.y - translateY.value) / scale.value;
+        const newSize = {
+          width: Math.max(
+            120,
+            resizeStartSize.value.width + (worldX - resizeStartPos.value.x),
+          ),
+          height: Math.max(
+            60,
+            resizeStartSize.value.height + (worldY - resizeStartPos.value.y),
+          ),
+        };
+        nodeSize.value = newSize;
+        const newAllNodes = allNodes.map(n =>
+          n.id === resizingNodeId.value ? { ...n, size: newSize } : n,
+        );
+        runOnJS(setAllNodes)(newAllNodes);
+      } else if (activeNodeId.value) {
         const worldX = (event.x - translateX.value) / scale.value;
         const worldY = (event.y - translateY.value) / scale.value;
         const newPosition = {
@@ -371,7 +419,14 @@ const FlowEditorScreen = ({ route, navigation }) => {
       }
     })
     .onEnd(() => {
-      if (activeNodeId.value) {
+      if (resizingNodeId.value) {
+        runOnJS(setPendingEvent)({
+          type: 'resizeEnd',
+          nodeId: resizingNodeId.value,
+          extra: { newSize: nodeSize.value },
+        });
+        resizingNodeId.value = null;
+      } else if (activeNodeId.value) {
         runOnJS(setPendingEvent)({
           type: 'dragEnd',
           nodeId: activeNodeId.value,
@@ -537,9 +592,14 @@ const FlowEditorScreen = ({ route, navigation }) => {
       const worldX = (event.x - translateX.value) / scale.value;
       const worldY = (event.y - translateY.value) / scale.value;
       if (!Array.isArray(displayNodes)) return;
-      const hitNode = [...displayNodes]
-        .reverse()
-        .find(node => isPointInCard(node, worldX, worldY));
+      const reversed = [...displayNodes].reverse();
+      if (
+        !alignModeOpen &&
+        reversed.some(node => isPointInResizeHandle(node, worldX, worldY))
+      ) {
+        return;
+      }
+      const hitNode = reversed.find(node => isPointInCard(node, worldX, worldY));
       if (hitNode) {
         pressState.value = { id: hitNode.id, state: 'pressing' };
       }
@@ -558,9 +618,16 @@ const FlowEditorScreen = ({ route, navigation }) => {
         const worldX = (event.x - translateX.value) / scale.value;
         const worldY = (event.y - translateY.value) / scale.value;
         if (!Array.isArray(displayNodes)) return;
-        const hitNode = [...displayNodes]
-          .reverse()
-          .find(node => isPointInCard(node, worldX, worldY));
+        const reversed = [...displayNodes].reverse();
+        if (
+          !alignModeOpen &&
+          reversed.some(node => isPointInResizeHandle(node, worldX, worldY))
+        ) {
+          return;
+        }
+        const hitNode = reversed.find(node =>
+          isPointInCard(node, worldX, worldY),
+        );
         if (hitNode) {
           runOnJS(setPendingEvent)({
             type: 'enterSection',
@@ -581,9 +648,16 @@ const FlowEditorScreen = ({ route, navigation }) => {
         const worldX = (event.x - translateX.value) / scale.value;
         const worldY = (event.y - translateY.value) / scale.value;
         if (!Array.isArray(displayNodes)) return;
-        const hitNode = [...displayNodes]
-          .reverse()
-          .find(node => isPointInCard(node, worldX, worldY));
+        const reversed = [...displayNodes].reverse();
+        if (
+          !alignModeOpen &&
+          reversed.some(node => isPointInResizeHandle(node, worldX, worldY))
+        ) {
+          return;
+        }
+        const hitNode = reversed.find(node =>
+          isPointInCard(node, worldX, worldY),
+        );
         if (hitNode) {
           runOnJS(handleNodeEdit)(hitNode);
         }
@@ -1784,7 +1858,6 @@ const FlowEditorScreen = ({ route, navigation }) => {
       const dataToUpdate = {
         title: editingNode.title,
         description: editingNode.description,
-        size: editingNode.size,
         color: editingNode.color,
         attachment: finalAttachmentState,
       };
@@ -2302,27 +2375,9 @@ const FlowEditorScreen = ({ route, navigation }) => {
                   onChangeText={text =>
                     setEditingNode(prev => ({ ...prev, description: text }))
                   }
-                  style={styles.input}
+                  style={[styles.input, styles.descriptionInput]}
                   placeholder={t('description')}
                   multiline
-                  maxLength={editingNode.kind === 'comment' ? 800 : 100}
-                  editable={
-                    editingNode.kind === 'comment' ||
-                    editingNode.size !== 'small'
-                  }
-                />
-                <SegmentedButtons
-                  value={editingNode.size}
-                  onValueChange={value => {
-                    Keyboard.dismiss();
-                    setEditingNode(prev => ({ ...prev, size: value }));
-                  }}
-                  buttons={[
-                    { value: 'small', label: t('sizeSmall') },
-                    { value: 'medium', label: t('sizeMedium') },
-                    { value: 'large', label: t('sizeLarge') },
-                  ]}
-                  style={styles.sizeSelectionContainer}
                 />
                 <TouchableOpacity
                   style={[
@@ -2751,6 +2806,11 @@ const styles = StyleSheet.create({
     borderColor: '#ccc',
     padding: 8,
     marginBottom: 10,
+  },
+  descriptionInput: {
+    minHeight: 80,
+    maxHeight: 220,
+    textAlignVertical: 'top',
   },
   buttonContainer: {
     flexDirection: 'row',
